@@ -31,7 +31,7 @@ export default class Resources extends EventEmitter
         this.loaders.draco.setDecoderPath('/draco/')
         this.loaders.gltfLoader = new GLTFLoader(this.loadingManager)
         this.loaders.gltfLoader.setDRACOLoader(this.loaders.draco)
-        this.loaders.textureLoader = new THREE.TextureLoader()
+        this.loaders.textureLoader = new THREE.TextureLoader(this.loadingManager)
         this.loaders.cubeTextureLoader = new THREE.CubeTextureLoader()
     }
 

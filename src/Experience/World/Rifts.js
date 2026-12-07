@@ -15,6 +15,10 @@ export default class Rifts
         this.time = this.experience.time
         this.resources = this.experience.resources
         this.raycaster = this.experience.raycaster
+        this.sounds = this.experience.sounds
+        this.hoveredPortal = null
+        this.tooltip = document.querySelector('.portal-tooltip')
+        this.debug = this.experience.debug
 
         this.currentIntersect = this.raycaster.currentIntersect
 
@@ -24,6 +28,7 @@ export default class Rifts
         this.setModel()
         this.setTextures()
         this.setMaterial()
+        this.setDebug()
         this.setModalAnimations()
         this.setModalMenus()
         this.setWorkDescriptions()
@@ -65,36 +70,30 @@ export default class Rifts
     {
         // Emissives
 
-        this.portal1Mesh.material = new THREE.ShaderMaterial ({
-            vertexShader: portalVertexShader,
-            fragmentShader: portalFragmentShader,
-            uniforms: {
-                uTime: { value: 0 },
-                uColorOut: { value: new THREE.Color('#ffffff')},
-                uColorIn: { value: new THREE.Color('#000000')}
-            }
-        })
+        this.portalColors = {
+            portal1: { out: '#2e2141', in: '#696969', hover: '#a061fd'},
+            portal2: { out: '#2e2141', in: '#696969', hover: '#a061fd'},
+            portal3: { out: '#2e2141', in: '#696969', hover: '#a061fd'}
+        }
 
-        this.portal2Mesh.material = new THREE.ShaderMaterial ({
-            vertexShader: portalVertexShader,
-            fragmentShader: portalFragmentShader,
-            uniforms: {
-                uTime: { value: 0 },
-                uColorOut: { value: new THREE.Color('#ffffff')},
-                uColorIn: { value: new THREE.Color('#000000')}
-            }
-        })
+        this.portals = [
+            { mesh: this.portal1Mesh, colors: this.portalColors.portal1, label: 'WORK' },
+            { mesh: this.portal2Mesh, colors: this.portalColors.portal2, label: 'JOURNAL' },
+            { mesh: this.portal3Mesh, colors: this.portalColors.portal3, label: 'INFO' },
+        ]
 
-        this.portal3Mesh.material = new THREE.ShaderMaterial ({
-            vertexShader: portalVertexShader,
-            fragmentShader: portalFragmentShader,
-            uniforms: {
-                uTime: { value: 0 },
-                uColorOut: { value: new THREE.Color('#ffffff')},
-                uColorIn: { value: new THREE.Color('#000000')}
-            },
-
-        })
+        for(const portal of this.portals)
+        {
+            portal.mesh.material = new THREE.ShaderMaterial({
+                vertexShader: portalVertexShader,
+                fragmentShader: portalFragmentShader,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uColorOut: { value: new THREE.Color(portal.colors.out)},
+                    uColorIn: { value: new THREE.Color(portal.colors.in)}
+                }
+            })
+        }
 
         // Static
 
@@ -108,6 +107,24 @@ export default class Rifts
 
         this.bakeGroup3.material = new THREE.MeshBasicMaterial ({
             map: this.textures.bake3
+        })
+    }
+
+    setDebug()
+    {
+        this.portalDebugFolder = this.debug.gui.addFolder('Portal Colors')
+
+        Object.entries(this.portalColors).forEach(([name, colors], index) =>
+        {
+            const folder = this.portalDebugFolder.addFolder(name)
+
+            folder.addColor(colors, 'out').onChange((value) =>
+            {
+                this.portals[index].mesh.material.uniforms.uColorOut.value.set(value)
+            })
+
+            folder.addColor(colors, 'in')
+            folder.addColor(colors, 'hover')
         })
     }
 
@@ -166,30 +183,45 @@ export default class Rifts
 
         this.currentIntersect = null
 
-        window.addEventListener('click', () =>
+        let downX = 0
+        let downY = 0
+
+        window.addEventListener('pointerdown', (event) =>
+        {
+            downX = event.clientX
+            downY = event.clientY
+        })
+
+        window.addEventListener('click', (event) =>
         {
             if(this.isModalOpen) return
+            
+            if(Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return
 
-            if(this.currentIntersect)
+            this.raycaster.setPointer(event)
+            this.raycaster.update()
+
+            const hit = this.raycaster.instance.intersectObjects(
+                [this.portal1Mesh, this.portal2Mesh, this.portal3Mesh]
+            )[0]
+
+            if (!hit) return
+
+            this.sounds.playClick()
+
+            switch(hit.object)
             {
-                switch(this.currentIntersect.object)
-                {
                 case this.portal1Mesh:
                     this.showModal(this.modals.work)
                     break
 
                 case this.portal2Mesh:
-                    this.newWindow = window.open(this.journalLink)
-                    this.newWindow.opener = null
-                    this.newWindow.location = url
-                    this.newWindow.target = "_blank"
-                    this.newWindow.rel = "noopener noreferrer"
+                    window.open(this.journalLink, "_blank", "noopener, noreferrer")
                     break
 
                 case this.portal3Mesh:
                     this.showModal(this.modals.info)
                     break
-                }
             }
         })
 
@@ -205,6 +237,8 @@ export default class Rifts
     setWorkDescriptions()
     {
         this.showViewer = (viewer) => {
+
+            gsap.killTweensOf(viewer)
             
             viewer.style.display = "block"
 
@@ -224,6 +258,9 @@ export default class Rifts
         }
 
         this.hideViewer = (viewer) => {
+
+            gsap.killTweensOf(viewer)
+
             gsap.to(viewer, 
                 {
                     opacity: 0,
@@ -236,83 +273,102 @@ export default class Rifts
             )
         }
 
-        this.projectViewers = {
-            project1View: document.querySelector(".works-viewer.work1"),
-            project2View: document.querySelector(".works-viewer.work2"),
-            project3View: document.querySelector(".works-viewer.work3"),
-            project4View: document.querySelector(".works-viewer.work4"),
-            project5View: document.querySelector(".works-viewer.work5"),
-            project6View: document.querySelector(".works-viewer.work6")
+        const projectIds = [1, 2, 3, 4, 5, 6, 7]
+
+        this.projectViewers = projectIds.map(id =>
+            document.querySelector(`.works-viewer.work${id}`)
+        )
+
+        this.projectBtns = projectIds.map(id =>
+            document.querySelector(`.works-nav-list.work${id}`)
+        )
+
+        this.selectedProject = null
+
+        this.selectProject = (index, animate = true) =>
+        {
+            // Clicking the project that is already open does nothing
+            if(index === this.selectedProject) return
+
+            this.selectedProject = index
+
+            // Button styling
+            this.projectBtns.forEach((button, buttonIndex) =>
+            {
+                const isSelected = buttonIndex === index
+                button.classList.toggle('selected', isSelected)
+                button.setAttribute('aria-pressed', isSelected)
+            })
+                
+            // Viewers
+            this.projectViewers.forEach((viewer, viewerIndex) =>
+            {
+                if(viewerIndex === index)
+                {
+                    if(animate)
+                    {
+                        this.showViewer(viewer)
+                    }
+                    else
+                    {
+                        viewer.style.display = "block"
+                        gsap.set(viewer, { opacity: 1 })
+                    }
+                }
+                else
+                {
+                    if(animate)
+                    {
+                        this.hideViewer(viewer)
+                    }
+                    else
+                    {
+                        viewer.style.display = "none"
+                        gsap.set(viewer, { opacity: 0 })
+                    }
+                }
+            })
         }
 
-        this.projectBtns = {
-            project1Btn: document.querySelector(".works-nav-list.work1"),
-            project2Btn: document.querySelector(".works-nav-list.work2"),
-            project3Btn: document.querySelector(".works-nav-list.work3"),
-            project4Btn: document.querySelector(".works-nav-list.work4"),
-            project5Btn: document.querySelector(".works-nav-list.work5"),
-            project6Btn: document.querySelector(".works-nav-list.work6")
+        this.projectBtns.forEach((button, index) =>
+        {
+            button.addEventListener('click', () =>
+            {
+                this.selectProject(index)
+            })
+        })
+
+        this.selectProject(projectIds.length -1, false)
+    }
+
+    showTooltip(label)
+    {
+        if(this.tooltip.textContent !== label)
+        {
+            this.tooltip.textContent = label
         }
 
-        this.projectBtns.project1Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project1View)
-            this.hideViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project6View)
-        })
+        this.tooltip.classList.add('visible')
 
-        this.projectBtns.project2Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project1View)
-            this.hideViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project6View)
-        })
+        const offset = 16
+        const width = this.tooltip.offsetWidth
+        const height = this.tooltip.offsetHeight
 
-        this.projectBtns.project3Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project1View)
-            this.hideViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project6View)
-        })
+        let x = this.raycaster.clientX + offset
+        let y = this.raycaster.clientY + offset
 
-        this.projectBtns.project4Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project1View)
-            this.hideViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project6View)
-        })
+        if(x + width > window.innerWidth)
+            x = this.raycaster.clientX - width - offset
 
-        this.projectBtns.project5Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project1View)
-            this.hideViewer(this.projectViewers.project6View)
-        })
+        if(y + height > window.innerHeight)
+            y = this.raycaster.clientY - height - offset
 
-        this.projectBtns.project6Btn.addEventListener('click', () =>
-        {
-            this.showViewer(this.projectViewers.project6View)
-            this.hideViewer(this.projectViewers.project2View)
-            this.hideViewer(this.projectViewers.project3View)
-            this.hideViewer(this.projectViewers.project4View)
-            this.hideViewer(this.projectViewers.project5View)
-            this.hideViewer(this.projectViewers.project1View)
-        })
+        this.tooltip.style.transform = `translate(${x}px, ${y}px)`
+    }
+
+    hideTooltip()
+    {
+        this.tooltip.classList.remove('visible')
     }
 
     update()
@@ -325,35 +381,53 @@ export default class Rifts
 
             document.body.style.cursor = "default"
 
-            this.portal1Mesh.material.uniforms.uColorIn.value.set('#000000')
-            this.portal2Mesh.material.uniforms.uColorIn.value.set('#000000')
-            this.portal3Mesh.material.uniforms.uColorIn.value.set('#000000')
+            for(const portal of this.portals)
+            {
+                portal.mesh.material.uniforms.uColorIn.value.set(portal.colors.in)
+            }
 
             this.currentIntersect = null
+            this.hoveredPortal = null
+
+            // Tooltip
+            this.hideTooltip()
             
             return
         }
 
-        this.raycasterObjects = [this.portal1Mesh, this.portal2Mesh, this.portal3Mesh]
+        this.raycasterObjects = this.portals.map(portal => portal.mesh)
         this.intersects = this.raycaster.instance.intersectObjects(this.raycasterObjects)
 
-        for(this.object of this.raycasterObjects)
+        for(const portal of this.portals)
         {
-            this.object.material.uniforms.uColorIn.value.set('#000000')
-
-        }
-
-        for (let i = 0; i < this.intersects.length; i++) {
-            this.intersects[0].object.material.uniforms.uColorIn.value.set('#00bfff')
+            portal.mesh.material.uniforms.uColorIn.value.set(portal.colors.in)
         }
 
         if(this.intersects.length)
         {
+            const hovered = this.portals.find(portal => portal.mesh === this.intersects[0].object)
+
+            if(hovered)
+            {
+                hovered.mesh.material.uniforms.uColorIn.value.set(hovered.colors.hover)
+            }
+
+            if(hovered !== this.hoveredPortal)
+            {
+                this.sounds.playHover()
+                this.hoveredPortal = hovered
+            }
+
+            if(hovered && this.raycaster.pointerType !== 'touch')
+                this.showTooltip(hovered.label)
+            else
+                this.hideTooltip()
+
             if(this.currentIntersect === null)
             {
                 document.body.style.cursor = "pointer"
             }
-            
+
             this.currentIntersect = this.intersects[0]
         }
         else
@@ -364,6 +438,10 @@ export default class Rifts
             }
 
             this.currentIntersect = null
+            this.hoveredPortal = null
+
+            // Tooltip
+            this.hideTooltip()
         }
     }
 }

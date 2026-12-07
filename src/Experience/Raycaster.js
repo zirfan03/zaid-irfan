@@ -11,15 +11,31 @@ export default class Raycaster {
 
         // Setup
         this.pointer = new THREE.Vector2()
+        this.clientX = 0
+        this.clientY = 0
+        this.pointerType = 'mouse'
 
-        window.addEventListener("mousemove", (event) => 
+        window.addEventListener('pointermove', (event) =>
         {
-            this.pointer.x = (event.clientX / this.sizes.width) * 2 - 1
-            this.pointer.y = - (event.clientY / this.sizes.height) * 2 + 1
+            this.pointerType = event.pointerType
+            this.setPointer(event)
         })
 
+        document.documentElement.addEventListener('mouseleave', () =>
+        {
+            this.pointer.set(10, 10)
+        })
 
         this.setInstance()
+    }
+
+    setPointer(event)
+    {
+        this.clientX = event.clientX
+        this.clientY = event.clientY
+
+        this.pointer.x = (event.clientX / this.sizes.width) * 2 - 1
+        this.pointer.y = - (event.clientY / this.sizes.height) * 2 + 1
     }
 
     setInstance()

@@ -6,6 +6,7 @@ import Camera from './Camera.js'
 import Raycaster from './Raycaster.js'
 import Resources from './Utils/Resources.js'
 import Renderer from './Renderer.js'
+import Sounds from './Sounds.js'
 import LoadingScreen from './LoadingScreen.js'
 import PostProcessing from './PostProcessing.js'
 import World from './World/World.js'
@@ -41,6 +42,7 @@ export default class Experience
         this.renderer = new Renderer()
         this.loadingScreen = new LoadingScreen()
         this.postprocessing = new PostProcessing()
+        this.sounds = new Sounds()
         this.world = new World()
 
         // Resize event
@@ -68,7 +70,6 @@ export default class Experience
         this.camera.update()
         this.raycaster.update()
         this.world.update()
-        this.renderer.update()
         this.postprocessing.update()
     }
 
@@ -95,13 +96,13 @@ export default class Experience
                 }
             }
 
-            console.log(child)
         })
 
         this.camera.controls.dispose()
         this.renderer.instance.dispose()
         this.postprocessing.effectComposer.dispose()
         this.postprocessing.unrealBloomPass.dispose()
+        this.postprocessing.colorAdjustPass.dispose()
         
         this.debug.gui.destroy()
     }
